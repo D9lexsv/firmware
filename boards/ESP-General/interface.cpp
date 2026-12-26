@@ -1,4 +1,6 @@
 #include "core/powerSave.h"
+#include "core/utils.h"
+#include "hal/bright/bright.h"
 #include <interface.h>
 
 /***************************************************************************************
@@ -23,7 +25,15 @@ void _setup_gpio() {
         (gpio_num_t)12, (gpio_num_t)13, (gpio_num_t)11, (gpio_num_t)10, (gpio_num_t)9, GPIO_NUM_NC
     }; // sck,miso,mosi,cs,gdo0,gdo2
 
-    bruceConfig.startupApp = "WebUI";
+
+    pinMode(0, INPUT_PULLUP); // BOOT: short = next, long = select
+    pinMode(1, INPUT_PULLUP); // optional button: previous
+    pinMode(2, INPUT_PULLUP); // optional button: back
+}
+
+void _post_setup_gpio() {
+    hal_bright_attach(TFT_BL);
+    hal_bright_set(TFT_BL, 100);
 }
 
 /*********************************************************************
@@ -31,13 +41,38 @@ void _setup_gpio() {
 ** location: settings.cpp
 ** set brightness value
 **********************************************************************/
-void _setBrightness(uint8_t brightval) {}
+void _setBrightness(uint8_t brightval) { hal_bright_set(TFT_BL, brightval); }
 
 /*********************************************************************
 ** Function: InputHandler
 ** Handles the variables PrevPress, NextPress, SelPress, AnyKeyPress and EscPress
 **********************************************************************/
-void InputHandler(void) {}
+void InputHandler(void) {
+    static unsigned long last = 0;
+    checkPowerSaveTime();
+    if (millis() - last < 200 && !LongPress) return;
+
+    bool boot = digitalRead(0) == LOW;
+    bool prev = digitalRead(1) == LOW;
+    bool back = digitalRead(2) == LOW;
+    if (!boot && !prev && !back) return;
+
+    last = millis();
+    if (wakeUpScreen()) return;
+    AnyKeyPress = true;
+
+    if (prev) PrevPress = true;
+    else if (back) EscPress = true;
+    else {
+        unsigned long t = millis();
+        while (digitalRead(0) == LOW && millis() - t < 600) delay(10);
+        if (digitalRead(0) == LOW) {
+            SelPress = true;
+            while (digitalRead(0) == LOW) delay(10);
+        } else NextPress = true;
+        last = millis();
+    }
+}
 
 /*********************************************************************
 ** Function: powerOff
